@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CollectionsClient } from "./collections-client";
 import { formatDate } from "@/lib/dates";
-import { SALES_DOCUMENTS, SALES_STATUS_STYLE, salesDocumentConfig, salesStatusLabel, type SalesDocumentType } from "@/lib/documents";
+import { SALES_DOCUMENTS, SALES_STATUS_STYLE, effectiveSalesStatus, salesDocumentConfig, salesStatusLabel, type SalesDocumentType } from "@/lib/documents";
 
 interface SalesDocumentRow {
   id: string;
@@ -140,8 +140,8 @@ export function SalesTabClient({ invoices, schedules, riskMetrics }: SalesTabCli
                         </td>
                         <td className="py-2 pr-4 text-right tabular-nums">{config.settlesImmediately ? "—" : currency(Number(inv.balance_due))}</td>
                         <td className="py-2">
-                          <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${SALES_STATUS_STYLE[inv.status] ?? ""}`}>
-                            {salesStatusLabel(inv.document_type, inv.status)}
+                          <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${SALES_STATUS_STYLE[effectiveSalesStatus(inv.status, inv.due_date)] ?? ""}`}>
+                            {salesStatusLabel(inv.document_type, effectiveSalesStatus(inv.status, inv.due_date))}
                           </span>
                         </td>
                       </tr>

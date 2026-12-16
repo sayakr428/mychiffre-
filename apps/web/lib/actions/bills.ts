@@ -124,7 +124,7 @@ export async function createPurchaseDocumentAction(
   }
 
   revalidatePath("/expenses");
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   if (projectId) revalidatePath("/projects");
   if (lines.some((l) => l.itemId)) revalidatePath("/inventory");
   redirect(`/expenses/${documentId}`);
@@ -173,7 +173,7 @@ export async function createExpenseAction(
   }
 
   revalidatePath("/expenses");
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   if (projectId) revalidatePath("/projects");
   redirect("/expenses?recorded=expense");
 }
@@ -228,7 +228,7 @@ export async function payBillsAction(tenantId: string, _prevState: PayBillsState
   }
 
   revalidatePath("/expenses");
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   redirect(`/expenses/pay-bills?vendor=${vendorId}&paid=${paymentId}`);
 }
 

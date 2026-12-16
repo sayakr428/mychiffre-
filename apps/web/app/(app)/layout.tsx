@@ -1,44 +1,39 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser, getProfileName } from "@/lib/supabase/server";
 import { loadTenantContext } from "@/lib/tenant/data";
 import { TenantProvider } from "@/lib/tenant/context";
 import { AppShell } from "@/components/app-shell";
 import { AgentChat } from "@/components/agent-chat";
 import { AgentCursor } from "@/components/agent-cursor";
+import { AiChatsProvider } from "@/components/ai-chats";
 
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (!user) {
     redirect("/login");
   }
 
-  const { memberships, activeTenantId, activeTenant, role } =
-    await loadTenantContext();
+  // Independent lookups — run them together rather than one after another.
+  const [{ memberships, activeTenantId, activeTenant, role }, fullName] =
+    await Promise.all([loadTenantContext(), getProfileName(user.id)]);
 
   if (memberships.length === 0) {
     redirect("/onboarding");
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .single();
-
   return (
     <TenantProvider value={{ memberships, activeTenantId, activeTenant, role }}>
       <AgentChat>
-        <AppShell fullName={profile?.full_name ?? null} email={user.email ?? null}>
-          {children}
-        </AppShell>
+        <AiChatsProvider>
+          <AppShell fullName={fullName} email={user.email}>
+            {children}
+          </AppShell>
+        </AiChatsProvider>
       </AgentChat>
       <AgentCursor />
     </TenantProvider>

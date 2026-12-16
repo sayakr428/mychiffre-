@@ -12,6 +12,7 @@ import { workspaceAddressLines } from "@/components/settings/options";
 import { formatDate } from "@/lib/dates";
 import {
   SALES_STATUS_STYLE,
+  effectiveSalesStatus,
   addressLines,
   isSalesDocumentType,
   paymentMethodLabel,
@@ -112,8 +113,8 @@ export default async function SalesDocumentPage({
           <p className="mt-1 text-sm text-muted-foreground">{customerName}</p>
         </div>
         <div className="flex flex-col items-end gap-3">
-          <span className={`rounded-full px-3 py-1 text-xs font-medium ${SALES_STATUS_STYLE[invoice.status] ?? ""}`}>
-            {salesStatusLabel(documentType, invoice.status)}
+          <span className={`rounded-full px-3 py-1 text-xs font-medium ${SALES_STATUS_STYLE[effectiveSalesStatus(invoice.status, invoice.due_date)] ?? ""}`}>
+            {salesStatusLabel(documentType, effectiveSalesStatus(invoice.status, invoice.due_date))}
           </span>
           <DocumentPrintActions title={`${config.label} ${invoice.invoice_number}`} fileName={`${invoice.invoice_number} – ${customerName}`}>
             <SalesDocumentPaper doc={printable} businessName={activeTenant?.name ?? "Your business"} business={business} />

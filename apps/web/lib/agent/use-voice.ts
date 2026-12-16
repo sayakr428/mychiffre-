@@ -207,7 +207,8 @@ function setEngine(next: VoiceEngine) {
 }
 
 let consecutiveFailures = 0;
-let inflight: AbortController | null = null;
+// The line playing now and the next one being prepared can both be generating at once.
+const inflight = new Set<AbortController>();
 
 function giveUpOnKokoro(reason: unknown) {
   console.warn("Vita's voice service is unavailable; using the browser's female voice instead.", reason);
@@ -264,7 +265,7 @@ export function useVoiceEngine() {
 async function synthesize(text: string): Promise<Blob | null> {
   if (engine !== "ready") return null;
   const controller = new AbortController();
-  inflight = controller;
+  inflight.add(controller);
   const timer = window.setTimeout(() => controller.abort(), GENERATE_TIMEOUT_MS);
   try {
     const res = await fetch("/api/agent/tts", {
@@ -278,8 +279,26 @@ async function synthesize(text: string): Promise<Blob | null> {
     return null;
   } finally {
     window.clearTimeout(timer);
-    if (inflight === controller) inflight = null;
+    inflight.delete(controller);
   }
+}
+
+/**
+ * Splits a reply into sentence-sized chunks. Generating a whole multi-sentence reply took ~9s
+ * before the first sound; one sentence takes ~1-2s, and the next is prepared while this one plays.
+ */
+function sentenceChunks(text: string, max = 220): string[] {
+  // Break only where punctuation is followed by whitespace, so "$52.3k" and "8.875%" stay whole.
+  const sentences = text.split(/(?<=[.!?]["')\]]*)\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length === 0) return [text];
+  const chunks: string[] = [];
+  for (const s of sentences) {
+    const last = chunks[chunks.length - 1];
+    // Fold very short fragments ("Done.") into the previous chunk so the voice doesn't stutter.
+    if (last && (s.length < 25 || last.length < 25) && last.length + s.length + 1 <= max) chunks[chunks.length - 1] = `${last} ${s}`;
+    else chunks.push(s);
+  }
+  return chunks;
 }
 
 // Known female system-voice names, for the fallback voice.
@@ -389,6 +408,8 @@ async function runWorker() {
   workerRunning = true;
   const myEpoch = epoch;
   setSpeaking(true);
+  // The next line's audio, requested while the current one plays.
+  let prefetched: { item: SpeechItem; blob: Promise<Blob | null> } | null = null;
   while (queue.length > 0 && epoch === myEpoch) {
     if (engine === "idle" || engine === "loading") {
       preloadVoice();
@@ -401,8 +422,12 @@ async function runWorker() {
     const item = queue.shift();
     if (!item) break;
     if (engine === "ready") {
-      const blob = await synthesize(item.text);
+      const pending: Promise<Blob | null> = prefetched?.item === item ? prefetched.blob : synthesize(item.text);
+      prefetched = null;
+      const blob = await pending;
       if (epoch !== myEpoch) return;
+      const upcoming = queue[0];
+      if (upcoming && engine === "ready") prefetched = { item: upcoming, blob: synthesize(upcoming.text) };
       if (blob) {
         consecutiveFailures = 0;
         await playBlob(blob);
@@ -432,7 +457,7 @@ export function speak(text: string, opts: { droppable?: boolean; interrupt?: boo
   if (!clean || typeof window === "undefined") return;
   if (opts.interrupt) stopSpeaking();
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].droppable) queue.splice(i, 1);
-  queue.push({ text: clean, droppable: !!opts.droppable });
+  for (const chunk of sentenceChunks(clean)) queue.push({ text: chunk, droppable: !!opts.droppable });
   if (!workerRunning) void runWorker();
 }
 
@@ -440,7 +465,8 @@ export function stopSpeaking() {
   if (typeof window === "undefined") return;
   epoch++;
   queue.length = 0;
-  inflight?.abort();
+  inflight.forEach((c) => c.abort());
+  inflight.clear();
   currentAudio?.pause();
   currentAudio = null;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();

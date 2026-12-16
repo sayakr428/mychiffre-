@@ -165,10 +165,10 @@ export async function getCashForecast(tenantId: string, days = 30) {
   const today = todayISO();
   const horizon = addDays(today, days);
 
-  const { data: cashAccount } = await supabase.from("accounts").select("id").eq("tenant_id", tenantId).eq("code", "1000").maybeSingle();
-
-  let opening = 0;
-  if (cashAccount) {
+  const openingBalance = async () => {
+    const { data: cashAccount } = await supabase.from("accounts").select("id").eq("tenant_id", tenantId).eq("code", "1000").maybeSingle();
+    let total = 0;
+    if (!cashAccount) return total;
     for (let offset = 0; ; offset += 1000) {
       const { data, error } = await supabase
         .from("journal_entry_lines")
@@ -178,12 +178,15 @@ export async function getCashForecast(tenantId: string, days = 30) {
         .order("id")
         .range(offset, offset + 999);
       if (error || !data) break;
-      for (const l of data) opening += Number(l.debit) - Number(l.credit);
+      for (const l of data) total += Number(l.debit) - Number(l.credit);
       if (data.length < 1000) break;
     }
-  }
+    return total;
+  };
 
-  const [{ data: receivables }, { data: payables }] = await Promise.all([
+  // The opening balance and the open documents don't depend on each other — fetch together.
+  const [opening, { data: receivables }, { data: payables }] = await Promise.all([
+    openingBalance(),
     supabase
       .from("invoices")
       .select("balance_due, due_date, issue_date")

@@ -112,7 +112,7 @@ export async function createSalesDocumentAction(
   }
 
   revalidatePath("/sales");
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   if (projectId) revalidatePath("/projects");
   if (lines.some((l) => l.itemId)) revalidatePath("/inventory");
   redirect(`/sales/${documentId}`);
@@ -126,7 +126,7 @@ export async function issueInvoiceAction(invoiceId: string): Promise<{ error: st
   }
   revalidatePath("/sales");
   revalidatePath(`/sales/${invoiceId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   return { error: null };
 }
 
@@ -169,7 +169,7 @@ export async function recordInvoicePaymentAction(
 
   revalidatePath("/sales");
   revalidatePath(`/sales/${invoiceId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   redirect(`/sales/${invoiceId}`);
 }
 
@@ -236,7 +236,7 @@ export async function receivePaymentAction(
   }
 
   revalidatePath("/sales");
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   redirect(`/sales/receive-payment?customer=${contactId}&recorded=${paymentId}`);
 }
 
@@ -294,6 +294,6 @@ export async function refundCustomerCreditAction(
   }
 
   revalidatePath("/sales");
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   redirect(`/sales/${documentId}`);
 }

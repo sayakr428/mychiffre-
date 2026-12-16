@@ -9,7 +9,7 @@ export function CPAModeToggle() {
   const isCPAMode = pathname.startsWith("/cpa");
 
   const options = [
-    { value: false, label: "Owner", href: "/dashboard", title: "Owner mode: visual KPIs" },
+    { value: false, label: "Owner", href: "/overview", title: "Owner mode: visual KPIs" },
     { value: true, label: "CPA", href: "/cpa/journal-entries", title: "CPA mode: raw ledger, debits and credits" },
   ];
 

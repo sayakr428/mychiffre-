@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { forgetMemberships } from "@/lib/tenant/data";
 import { LATEST_MIGRATION, friendlyDbError } from "@/lib/db-errors";
 import { getSiteUrl } from "@/lib/site-url";
 import { percentTextToFraction } from "@/lib/money";
@@ -111,6 +112,7 @@ async function saveWorkspaceProfile(
   if (error) return { error: friendlyDbError(error), success: null };
 
   // The workspace name shows in the sidebar, switcher and on every document.
+  await forgetMemberships();
   revalidatePath("/", "layout");
   return { error: null, success: successMessage };
 }

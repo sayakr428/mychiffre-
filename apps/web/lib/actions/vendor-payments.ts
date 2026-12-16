@@ -60,6 +60,6 @@ export async function recordVendorPaymentAction(
 
   revalidatePath("/expenses");
   revalidatePath(`/expenses/${billId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
   redirect(`/expenses/${billId}`);
 }

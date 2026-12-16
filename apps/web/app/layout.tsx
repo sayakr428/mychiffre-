@@ -30,7 +30,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "VitaCount", template: "%s · VitaCount" },
+  title: { default: "MyChiffre", template: "%s · MyChiffre" },
   description: "The financial operating system for US small businesses.",
 };
 

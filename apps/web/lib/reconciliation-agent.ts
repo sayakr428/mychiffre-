@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getAgentPolicy } from "@/lib/agent-policy";
 
 export interface MatchCandidate {
   targetType: "invoice" | "bill" | "expense";
@@ -37,6 +38,8 @@ function calculateStringSimilarity(str1: string, str2: string): number {
  */
 export async function runReconciliationAgentForTenant(tenantId: string) {
   const supabase = await createClient();
+  const policy = await getAgentPolicy(supabase, tenantId, "reconciliation_agent");
+  if (policy.level === 0) return { processed: 0, autoMatched: 0 }; // switched off on the Agents page
 
   // Fetch unmatched bank transactions
   const { data: bankTxs } = await supabase
@@ -204,8 +207,9 @@ export async function runReconciliationAgentForTenant(tenantId: string) {
 
     if (!bestCandidate) continue;
 
-    // Apply Autonomy Threshold Policy
-    if (bestCandidate.confidenceScore >= 0.95) {
+    // Apply Autonomy Threshold Policy — auto-match only when the tenant allowed L2 on the Agents page,
+    // using the tenant's own threshold; otherwise a strong match still waits for a person.
+    if (policy.level >= 2 && bestCandidate.confidenceScore >= policy.autoMatchThreshold) {
       // Auto-match & Auto-post immediately (L2 Autonomy)
       await supabase.from("reconciliation_matches").insert({
         tenant_id: tenantId,

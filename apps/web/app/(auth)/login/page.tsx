@@ -11,10 +11,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <AuthHeading title="Welcome back" description="Log in to your VitaCount workspace." />
+      <AuthHeading title="Welcome back" description="Log in to your MyChiffre workspace." />
       <LoginForm next={next} linkError={params.error === "auth_callback_failed"} />
       <p className="mt-8 text-center text-sm text-muted-foreground">
-        New to VitaCount?{" "}
+        New to MyChiffre?{" "}
         <Link href="/signup" className="font-medium text-primary hover:underline">
           Create an account
         </Link>

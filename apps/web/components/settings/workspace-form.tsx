@@ -24,7 +24,7 @@ export function WorkspaceForm({ tenantId, profile }: { tenantId: string; profile
 
   return (
     <SettingsFormShell form={form} footerNote="Shown on invoices, receipts and reports.">
-      <FormSection title="Company" description="How your business is named across VitaCount and on the documents you send.">
+      <FormSection title="Company" description="How your business is named across MyChiffre and on the documents you send.">
         <Field label="Display name" htmlFor="name" required error={errors.name} hint="Used in the app, and on invoices when there's no legal name.">
           <Input id="name" name="name" defaultValue={profile.name} autoComplete="organization" className={inputClass} {...invalid("name")} />
         </Field>

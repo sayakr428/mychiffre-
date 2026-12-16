@@ -469,3 +469,25 @@ These tests used `tenants`/`accounts`/`journal_entries` directly (not `auth.user
 **New pages:** /projects (+new, [id], [id]/edit), /inventory (+new, [id], [id]/edit), /settings/{workspace,invoicing,profile,security}, /team (/settings/team redirects), /contacts/new. All transaction forms rebuilt (item picker, project select, inline field errors, dirty-form guard, journal balance indicator).
 
 **Open items:** apply the migration and regenerate `database.types.ts`; viewer role is not read-only at the RLS level; pre-existing lint `any`s in agents/banking/reports/etc.; `create_sales_document` has no notes column (workspace invoice notes appear on print only).
+
+### Agent Speed + Remediation Phase 0 / Agent Controls (2026-12-16)
+
+**Phase 0 (codebase verification, per VitaCount_Engineering_Remediation_Implementation_Plan.pdf):** mapped every journal writer (12 SQL posting functions; no TS writes the journal tables directly), report queries, tax path, agents and integrations. Key gaps confirmed for Phase 1–2 (need DB migrations, not yet applied): no `audit_log`, no `entry_no`/`line_no`, no closing-date/period lock in any posting function, `check_balanced` trigger doesn't fire on line DELETE (and an RLS DELETE policy exists on lines), no trial balance / cash-flow / GL-detail report, Reports page calls P&L and balance sheet with no dates (all-time), AR/AP aging read document tables not the ledger, no test runner. Balance sheet already includes current earnings; tax is stored as a fraction with percent input on forms.
+
+**Fixed (code only, no migration):**
+- Vita: primary model → `nemotron-3.5-super-vl-120b` (lightning-30b hung >40s whenever tools were sent), 15s per-call timeout; summaries are synthesized takeaways, not read-backs; Markdown stripped from replies.
+- Voice: replies are spoken sentence by sentence with the next sentence prefetched (first audio ~1–2s instead of ~9s for a whole reply).
+- Agent autonomy (D-13): new `lib/agent-policy.ts`; AP, reconciliation and AR agents now read `tenants.settings.agent_policies` (default **L1**, 0 = off) and `auto_match_threshold`. Agents page defaults show L1.
+- AP agent: wrote document status `needs_review`, which the documents CHECK rejects — the whole extraction update was silently lost; now `extracted`. Confidence 0 no longer becomes 0.85. L1 proposals are logged to `agent_actions` as `proposed`.
+- AR agent: no longer marks dunning `sent` (no email provider exists) and no longer fabricates `checkout.stripe.com/pay/inv_…` URLs.
+- Vita `create_invoice` takes `taxPercent` (8.875) through `percentTextToFraction` — removes the agent-side 100× tax risk (D-02).
+- OCR: free NVIDIA vision model (`NVIDIA_API_KEY`) reads receipt images (~1.3s); the filename-based mock that invented vendors/amounts is removed (unreadable → confidence 0, manual entry).
+
+**Needs keys from the account owner (free sandboxes):** Plaid (sandbox), Stripe (test mode), Anthropic (optional OCR/LLM), Apideck or Codat (unified ledger), Avalara or TaxJar sandbox (sales tax).
+
+**Remediation Phase 1–2 database controls — written, tested, NOT yet applied** (owner applies migrations):
+- `supabase/migrations/20261216120000_remediation_posting_controls.sql`: per-tenant `entry_no` + `line_no` (backfilled), `tenants.closing_date` + `set_closing_date()` (owner/admin, audited; moving it back = audited reopen), closed-period guard on entries and lines (A5), posted entries immutable except void (corrections by reversal), balance enforced on line DELETE and zero lines rejected (A1/D-16), `audit_log` written by triggers for every journal entry insert/update/delete with actor + before/after incl. lines (A6). Because the controls are triggers, all 12 posting functions are covered without editing them.
+- `pnpm test:accounting` (scripts/test-posting-controls.mjs) runs financial_core + this migration in PGlite: 29/29 pass, including the plan's "closing 2025-12-31 refuses a 2019-03-15 posting".
+- `lib/db-errors.ts` maps the new errors (and unbalanced/zero/negative line constraint errors) to plain messages (D-15).
+- Apply order: `20261008120000_workspace_profile_projects_inventory.sql` first if it isn't applied yet, then this one. Regenerate `database.types.ts` afterwards.
+- Plaid Sandbox: owner is signing up; build Link + token exchange + /transactions/sync once keys are in `.env.local` so it can be tested end to end.

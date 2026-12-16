@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { Mascot } from "@/components/mascot";
-import { AgentPromptContext } from "@/components/agent-prompt-bar";
+import { AgentCard } from "@/components/agent-cards";
 import { preloadVoice, primeVoiceLevel, speak, stopSpeaking, useSpeechInput, useSpeechOutputStatus, useVoiceEngine } from "@/lib/agent/use-voice";
 import { useVitaAgent, type LogItem } from "@/lib/agent/use-vita-agent";
 
@@ -360,17 +360,7 @@ export function AgentChat({ children }: { children?: React.ReactNode }) {
           : "Tell me what to do — “record a $45 expense”, “open invoices”…";
 
   return (
-    <AgentPromptContext.Provider value={{
-      busy: agent.busy,
-      send: (text) => {
-        if (agent.busy || !text.trim()) return false;
-        openVita();
-        setShowHistory(false);
-        submit(text);
-        setPanelPinned(true);
-        return true;
-      },
-    }}>
+    <>
       {children}
       {/* Launcher */}
       <button
@@ -403,7 +393,7 @@ export function AgentChat({ children }: { children?: React.ReactNode }) {
             <X className="size-3" />
           </button>
           <p className="font-medium">Hey, I&apos;m Vita</p>
-          <p className="mt-0.5 text-muted-foreground">Tell me what to do and I&apos;ll do it right here in VitaCount — you watch, I ask before saving.</p>
+          <p className="mt-0.5 text-muted-foreground">Tell me what to do and I&apos;ll do it right here in MyChiffre — you watch, I ask before saving.</p>
         </div>
       )}
 
@@ -684,12 +674,12 @@ export function AgentChat({ children }: { children?: React.ReactNode }) {
           )}
         </div>
       )}
-    </AgentPromptContext.Provider>
+    </>
   );
 }
 
 /** Conversation, with consecutive steps collapsed into one compact activity block. */
-function LogView({ items, onApprove }: { items: LogItem[]; onApprove: (ok: boolean) => void }) {
+export function LogView({ items, onApprove }: { items: LogItem[]; onApprove: (ok: boolean) => void }) {
   const groups: (LogItem | Extract<LogItem, { kind: "step" }>[])[] = [];
   for (const item of items) {
     const last = groups[groups.length - 1];
@@ -731,6 +721,8 @@ function LogView({ items, onApprove }: { items: LogItem[]; onApprove: (ok: boole
                 {group.text}
               </div>
             );
+          case "card":
+            return <AgentCard key={group.id} card={group.card} />;
           case "error":
             return (
               <div key={group.id} className="rounded-2xl bg-destructive/10 px-3.5 py-2 text-sm text-destructive">

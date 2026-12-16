@@ -1,4 +1,4 @@
-import { addDays, diffDays, isISODate, type ISODate } from "@/lib/dates";
+import { addDays, diffDays, isISODate, todayISO, type ISODate } from "@/lib/dates";
 
 // ---------------------------------------------------------------------------
 // Customer-side documents (all live in the `invoices` table, keyed by document_type)
@@ -67,6 +67,15 @@ export function isSalesDocumentType(value: unknown): value is SalesDocumentType 
 
 export function salesDocumentConfig(type: string | null | undefined): SalesDocumentConfig {
   return SALES_DOCUMENTS[isSalesDocumentType(type) ? type : "invoice"];
+}
+
+/**
+ * Nothing in the database flips an invoice to "overdue" when its due date passes, so lists
+ * derive it: an issued, unpaid invoice past its due date shows as Overdue (the overdue alert
+ * and AR aging already work from the due date).
+ */
+export function effectiveSalesStatus(status: string, dueDate: string | null | undefined, today: string = todayISO()): string {
+  return (status === "sent" || status === "partial") && dueDate && dueDate < today ? "overdue" : status;
 }
 
 /** Status wording depends on the document: a "paid" refund reads as "Refunded". */

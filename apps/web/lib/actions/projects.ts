@@ -29,7 +29,7 @@ const BUDGET_MAX = 999_999_999_999.99; // numeric(14, 2)
 function revalidateProjects(projectId?: string) {
   revalidatePath("/projects");
   if (projectId) revalidatePath(`/projects/${projectId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
 }
 
 /** Create (projectId null) or update a project from the shared project form. */

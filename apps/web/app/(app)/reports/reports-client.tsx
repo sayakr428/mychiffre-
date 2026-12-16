@@ -242,8 +242,8 @@ export function ReportsClient({
               <h3 className="mb-2 font-semibold uppercase tracking-wide text-foreground">Equity</h3>
               <div className="space-y-1.5">
                 {balanceSheet.equity.map((eq) => (
-                  <div key={eq.code} className="flex justify-between border-b border-border/40 py-1 text-muted-foreground">
-                    <span>{eq.code} - {eq.name}</span>
+                  <div key={eq.code || eq.name} className="flex justify-between border-b border-border/40 py-1 text-muted-foreground">
+                    <span>{eq.code ? `${eq.code} - ${eq.name}` : eq.name}</span>
                     <span className="font-mono text-foreground">${eq.amount.toFixed(2)}</span>
                   </div>
                 ))}

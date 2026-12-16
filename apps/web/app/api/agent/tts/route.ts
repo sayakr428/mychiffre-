@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -37,11 +37,7 @@ function generate(text: string): Promise<ArrayBuffer> {
 }
 
 async function signedIn() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return !!user;
+  return !!(await getCurrentUser());
 }
 
 /** Warm-up: loads the model so Vita's first line isn't delayed. */

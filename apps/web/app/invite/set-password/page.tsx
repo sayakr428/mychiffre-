@@ -11,7 +11,7 @@ export default function SetPasswordPage() {
         title="You're in. Set a password"
         description="You've joined the workspace. Choose a password so you can log back in any time."
       />
-      <NewPasswordForm submitLabel="Continue to VitaCount" />
+      <NewPasswordForm submitLabel="Continue to MyChiffre" />
     </AuthShell>
   );
 }

@@ -10,7 +10,8 @@ export interface ExtractedReceiptData {
 
 /**
  * Extracts structured data from a receipt image or PDF file.
- * Uses Claude Vision API if ANTHROPIC_API_KEY is available, or smart mock extraction for local dev.
+ * Uses Claude Vision if ANTHROPIC_API_KEY is set, otherwise NVIDIA's free hosted vision model
+ * (NVIDIA_API_KEY). If neither can read the file, returns no data at confidence 0 for manual entry.
  */
 export async function extractReceiptData(
   fileBuffer: Buffer,
@@ -99,38 +100,90 @@ Return ONLY valid JSON matching this schema:
     }
   }
 
-  // Fallback heuristic mock parser for testing/dev environments
-  const cleanName = fileName.replace(/[^a-zA-Z0-9]/g, " ").trim();
-  const today = new Date().toISOString().slice(0, 10);
-  
-  let vendorName = "Acme Supplies Corp";
-  let totalAmount = 149.50;
-  let categorySuggestion = "Office Supplies";
-
-  if (cleanName.toLowerCase().includes("uber") || cleanName.toLowerCase().includes("taxi")) {
-    vendorName = "Uber Technologies";
-    totalAmount = 34.20;
-    categorySuggestion = "Travel & Transportation";
-  } else if (cleanName.toLowerCase().includes("coffee") || cleanName.toLowerCase().includes("starbucks") || cleanName.toLowerCase().includes("meal")) {
-    vendorName = "Starbucks Coffee";
-    totalAmount = 18.75;
-    categorySuggestion = "Meals & Entertainment";
-  } else if (cleanName.toLowerCase().includes("aws") || cleanName.toLowerCase().includes("cloud") || cleanName.toLowerCase().includes("software")) {
-    vendorName = "Amazon Web Services";
-    totalAmount = 289.00;
-    categorySuggestion = "Software & Subscriptions";
+  // Free path: NVIDIA's hosted vision model, on the NVIDIA_API_KEY Vita already uses. Images only —
+  // the endpoint doesn't take PDFs. Measured 2026-12-16: ~1.3s, exact on a printed receipt.
+  if (process.env.NVIDIA_API_KEY && mimeType.startsWith("image/")) {
+    const result = await extractWithNvidiaVision(process.env.NVIDIA_API_KEY, fileBuffer, mimeType);
+    if (result) return result;
   }
 
-  return {
-    vendorName,
-    date: today,
-    totalAmount,
-    taxAmount: Math.round(totalAmount * 0.08 * 100) / 100,
-    categorySuggestion,
-    lineItems: [
-      { description: `${categorySuggestion} Item`, amount: Math.round(totalAmount * 0.92 * 100) / 100 },
-      { description: "Sales Tax", amount: Math.round(totalAmount * 0.08 * 100) / 100 },
-    ],
-    confidenceScore: 0.92,
-  };
+  // Nothing could read the file. Return no data with zero confidence so the receipt is flagged for
+  // manual entry. (This used to invent a vendor and amount from the file name — fabricated figures
+  // that could end up in the books; remediation D-05.)
+  console.warn(`[ocr] no OCR provider could read ${fileName} (${mimeType}); flagging for manual entry.`);
+  return { confidenceScore: 0 };
+}
+
+const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_VISION_MODEL = process.env.NVIDIA_VISION_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b";
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : undefined);
+
+async function extractWithNvidiaVision(apiKey: string, fileBuffer: Buffer, mimeType: string): Promise<ExtractedReceiptData | null> {
+  const prompt = `Extract this receipt or invoice. Reply with JSON only, no prose:
+{"vendorName": string|null, "date": "YYYY-MM-DD"|null, "totalAmount": number|null, "taxAmount": number|null,
+ "categorySuggestion": one of "Office Supplies","Meals & Entertainment","Software & Subscriptions","Travel","Utilities","Other",
+ "lineItems": [{"description": string, "amount": number}]}
+Amounts are plain numbers in the receipt's currency. Use null for anything you can't read; never guess.`;
+  try {
+    const res = await fetch(NVIDIA_CHAT_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: NVIDIA_VISION_MODEL,
+        temperature: 0,
+        max_tokens: 1000,
+        chat_template_kwargs: { enable_thinking: false },
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: `data:${mimeType};base64,${fileBuffer.toString("base64")}` } },
+              { type: "text", text: prompt },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      console.warn(`[ocr] NVIDIA vision returned ${res.status}: ${(await res.text().catch(() => "")).slice(0, 160)}`);
+      return null;
+    }
+    const text: unknown = (await res.json())?.choices?.[0]?.message?.content;
+    const json = typeof text === "string" ? text.match(/\{[\s\S]*\}/)?.[0] : undefined;
+    if (!json) return null;
+    const parsed = JSON.parse(json);
+
+    const totalAmount = num(parsed.totalAmount);
+    const taxAmount = num(parsed.taxAmount) ?? 0;
+    const lineItems = Array.isArray(parsed.lineItems)
+      ? parsed.lineItems
+          .map((l: { description?: unknown; amount?: unknown }) => ({ description: String(l?.description ?? "").trim(), amount: num(l?.amount) ?? NaN }))
+          .filter((l: { description: string; amount: number }) => l.description && Number.isFinite(l.amount))
+      : [];
+    const date = typeof parsed.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date) ? parsed.date : undefined;
+
+    // Confidence comes from arithmetic, not from the model grading itself: a receipt whose lines plus
+    // tax add up to the total was very likely read correctly.
+    let confidenceScore = 0.6;
+    if (totalAmount && totalAmount > 0) {
+      const lineSum = lineItems.reduce((s: number, l: { amount: number }) => s + l.amount, 0);
+      const foots = lineItems.length > 0 && Math.abs(lineSum + taxAmount - totalAmount) <= 0.02;
+      confidenceScore = foots && parsed.vendorName && date ? 0.95 : 0.8;
+    }
+
+    return {
+      vendorName: typeof parsed.vendorName === "string" && parsed.vendorName.trim() ? parsed.vendorName.trim() : undefined,
+      date,
+      totalAmount,
+      taxAmount,
+      categorySuggestion: typeof parsed.categorySuggestion === "string" ? parsed.categorySuggestion : undefined,
+      lineItems,
+      confidenceScore,
+    };
+  } catch (err) {
+    console.warn("[ocr] NVIDIA vision extraction failed:", err);
+    return null;
+  }
 }

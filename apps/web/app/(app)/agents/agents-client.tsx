@@ -15,16 +15,13 @@ export function AgentsClient({ initialLogs, tenantSettings }: AgentsClientProps)
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedPayload, setSelectedPayload] = useState<any | null>(null);
 
-  const policies = tenantSettings?.agent_policies || {
-    ap_bookkeeping_agent: 2,
-    reconciliation_agent: 2,
-    ar_collections_agent: 2,
-  };
+  // Unset agents run at L1 (propose, a person approves) — the same default lib/agent-policy.ts enforces.
+  const policies = tenantSettings?.agent_policies || {};
 
   const [policyState, setPolicyState] = useState<Record<string, number>>({
-    ap_bookkeeping_agent: Number(policies.ap_bookkeeping_agent ?? 2),
-    reconciliation_agent: Number(policies.reconciliation_agent ?? 2),
-    ar_collections_agent: Number(policies.ar_collections_agent ?? 2),
+    ap_bookkeeping_agent: Number(policies.ap_bookkeeping_agent ?? 1),
+    reconciliation_agent: Number(policies.reconciliation_agent ?? 1),
+    ar_collections_agent: Number(policies.ar_collections_agent ?? 1),
   });
 
   const [loadingAgent, setLoadingAgent] = useState<string | null>(null);

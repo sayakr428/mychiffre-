@@ -33,21 +33,23 @@ export async function runRuleBasedMatcherForTenant(tenantId: string) {
     .select("id, amount, expense_date, memo, contact:contacts(display_name)")
     .eq("tenant_id", tenantId);
 
+  // Bank lines that already have a proposed match — one query, not one per line.
+  const { data: existing } = await supabase
+    .from("reconciliation_matches")
+    .select("bank_transaction_id")
+    .eq("tenant_id", tenantId)
+    .in("bank_transaction_id", unmatchedTx.map((tx) => tx.id));
+  const alreadyMatched = new Set((existing ?? []).map((m) => m.bank_transaction_id));
+
   let matchesCreated = 0;
 
   for (const tx of unmatchedTx) {
     const txAmount = Math.abs(Number(tx.amount));
     const txDate = new Date(tx.posted_date);
 
-    // Check if match already exists
-    const { data: existingMatch } = await supabase
-      .from("reconciliation_matches")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .eq("bank_transaction_id", tx.id)
-      .maybeSingle();
-
-    if (existingMatch) continue;
+    if (alreadyMatched.has(tx.id)) continue;
+    // A bank line gets at most one proposed match: the first rule that fits wins.
+    let matched = false;
 
     // 1. If positive (Money In): Match against Invoices
     if (tx.amount > 0 && invoices) {
@@ -75,6 +77,7 @@ export async function runRuleBasedMatcherForTenant(tenantId: string) {
               created_by_agent: true,
             });
             matchesCreated++;
+            matched = true;
             break;
           }
         }
@@ -107,14 +110,15 @@ export async function runRuleBasedMatcherForTenant(tenantId: string) {
               created_by_agent: true,
             });
             matchesCreated++;
+            matched = true;
             break;
           }
         }
       }
     }
 
-    // 3. Fallback: Match against Expenses
-    if (tx.amount < 0 && expenses) {
+    // 3. Fallback: Match against Expenses (only if no bill matched)
+    if (!matched && tx.amount < 0 && expenses) {
       for (const exp of expenses) {
         const expAmount = Number(exp.amount);
         if (Math.abs(expAmount - txAmount) < 0.01) {
@@ -138,6 +142,7 @@ export async function runRuleBasedMatcherForTenant(tenantId: string) {
               created_by_agent: true,
             });
             matchesCreated++;
+            matched = true;
             break;
           }
         }

@@ -41,7 +41,7 @@ function optionalNumber(value: string, scale: number): string | null | undefined
 function revalidateInventory(itemId?: string) {
   revalidatePath("/inventory");
   if (itemId) revalidatePath(`/inventory/${itemId}`);
-  revalidatePath("/dashboard");
+  revalidatePath("/overview");
 }
 
 /**

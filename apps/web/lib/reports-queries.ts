@@ -86,6 +86,13 @@ export async function getBalanceSheetReport(tenantId: string, asOfDate?: string)
         if (!equity[acc.id]) equity[acc.id] = { code: acc.code, name: acc.name, amount: 0 };
         equity[acc.id].amount += balance;
         totalEquity += balance;
+      } else if (acc.type === "revenue" || acc.type === "expense") {
+        // Profit not yet closed to retained earnings still belongs to the owners — without this
+        // line the sheet only balanced in a workspace with no income or expenses at all.
+        const earned = Number(line.credit || 0) - Number(line.debit || 0);
+        if (!equity.__earnings) equity.__earnings = { code: "", name: "Net income (current earnings)", amount: 0 };
+        equity.__earnings.amount += earned;
+        totalEquity += earned;
       }
     }
   }

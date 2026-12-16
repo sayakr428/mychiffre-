@@ -9,6 +9,16 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { friendlyDbError } from "@/lib/db-errors";
+import { fetchAccountIndex, fetchLedgerLines } from "@/lib/ledger";
+
+type LedgerClient = Parameters<typeof fetchLedgerLines>[0];
+
+/** The same paged ledger pull the Overview and Reports use, so Vita's numbers always match them. */
+async function ledger(supabase: SupabaseClient, tenantId: string, from: string, to: string) {
+  const db = supabase as unknown as LedgerClient;
+  const [accounts, lines] = await Promise.all([fetchAccountIndex(db, tenantId), fetchLedgerLines(db, tenantId, from, to)]);
+  return lines.map((l) => ({ ...l, account: accounts.get(l.accountId) ?? null }));
+}
 
 export interface AgentContext {
   supabase: SupabaseClient;
@@ -263,18 +273,11 @@ export const dataTools: DataTool[] = [
     },
     say: "Crunching the numbers",
     execute: async ({ supabase, tenantId }, args) => {
-      const { data, error } = await supabase
-        .from("journal_entry_lines")
-        .select("debit, credit, account:accounts!inner(type, name, code), journal_entry:journal_entries!inner(entry_date, tenant_id, status)")
-        .eq("journal_entry.tenant_id", tenantId)
-        .eq("journal_entry.status", "posted")
-        .gte("journal_entry.entry_date", str(args.fromDate))
-        .lte("journal_entry.entry_date", str(args.toDate));
-      if (error) throw new Error(friendlyDbError(error));
+      const rows = await ledger(supabase, tenantId, str(args.fromDate), str(args.toDate));
       let income = 0;
       let expenses = 0;
       const byAccount = new Map<string, number>();
-      for (const row of data as unknown as { debit: number; credit: number; account: { type: string; name: string } }[]) {
+      for (const row of rows) {
         const acc = row.account;
         if (!acc) continue;
         if (acc.type === "revenue") {
@@ -287,12 +290,55 @@ export const dataTools: DataTool[] = [
           byAccount.set(acc.name, (byAccount.get(acc.name) ?? 0) + v);
         }
       }
+      const cents = (n: number) => Math.round(n * 100) / 100;
       return {
-        totalIncome: income,
-        totalExpenses: expenses,
-        netProfit: income - expenses,
-        byAccount: Object.fromEntries(byAccount),
+        totalIncome: cents(income),
+        totalExpenses: cents(expenses),
+        netProfit: cents(income - expenses),
+        byAccount: Object.fromEntries([...byAccount].map(([k, v]) => [k, cents(v)])),
       };
+    },
+  },
+  {
+    name: "get_monthly_cash_flow",
+    description:
+      "Income, expenses and net per calendar month for the last N months (default 6, max 24), oldest first. Use this to chart cash flow or trends with show_chart.",
+    parameters: {
+      type: "object",
+      properties: {
+        months: { type: "integer", description: "How many months back, including the current one." },
+        toDate: { type: "string", description: "YYYY-MM-DD; defaults to today." },
+      },
+    },
+    say: "Pulling your monthly numbers",
+    execute: async ({ supabase, tenantId }, args) => {
+      const months = Math.min(24, Math.max(1, Math.round(num(args.months) || 6)));
+      const end = /^\d{4}-\d{2}-\d{2}$/.test(str(args.toDate)) ? new Date(`${str(args.toDate)}T00:00:00Z`) : new Date();
+      const buckets: { month: string; label: string; income: number; expenses: number; net: number }[] = [];
+      for (let i = months - 1; i >= 0; i--) {
+        const d = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - i, 1));
+        buckets.push({
+          month: d.toISOString().slice(0, 7),
+          label: d.toLocaleString("en-US", { month: "short", year: months > 12 ? "2-digit" : undefined, timeZone: "UTC" }),
+          income: 0,
+          expenses: 0,
+          net: 0,
+        });
+      }
+      const rows = await ledger(supabase, tenantId, `${buckets[0].month}-01`, end.toISOString().slice(0, 10));
+      const byMonth = new Map(buckets.map((b) => [b.month, b]));
+      for (const row of rows) {
+        const b = byMonth.get(row.entryDate.slice(0, 7));
+        if (!b || !row.account) continue;
+        if (row.account.type === "revenue") b.income += num(row.credit) - num(row.debit);
+        else if (row.account.type === "expense") b.expenses += num(row.debit) - num(row.credit);
+      }
+      for (const b of buckets) {
+        b.income = Math.round(b.income * 100) / 100;
+        b.expenses = Math.round(b.expenses * 100) / 100;
+        b.net = Math.round((b.income - b.expenses) * 100) / 100;
+      }
+      return buckets;
     },
   },
 ];

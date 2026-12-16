@@ -12,6 +12,7 @@ export function ConnectBankModal({ onClose }: ConnectBankModalProps) {
   const [name, setName] = useState("Operating Checking Account");
   const [institutionName, setInstitutionName] = useState("Chase / Plaid Sandbox Bank");
   const [accountType, setAccountType] = useState("checking");
+  const [balance, setBalance] = useState("10000.00");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -25,10 +26,11 @@ export function ConnectBankModal({ onClose }: ConnectBankModalProps) {
         name,
         institutionName,
         accountType,
+        currentBalance: Number(balance.replace(/[$,\s]/g, "")),
       });
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to connect bank account");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to connect bank account");
       setIsSubmitting(false);
     }
   }
@@ -86,8 +88,21 @@ export function ConnectBankModal({ onClose }: ConnectBankModalProps) {
             </select>
           </div>
 
+          <div>
+            <label className="mb-1 block text-xs font-medium text-foreground">Current balance at the bank</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              required
+              value={balance}
+              onChange={(e) => setBalance(e.target.value)}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs tabular-nums text-foreground focus:border-primary focus:outline-hidden"
+            />
+          </div>
+
           <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
-            Connects via Plaid Sandbox Link. Pre-populates 5 sample transactions and runs the rule-based reconciliation engine automatically.
+            Connects via Plaid Sandbox Link and imports 5 sample transactions. The opening balance goes into your books right
+            away; the transactions wait on the Banking page for you to review and add.
           </div>
 
           {errorMsg && <p className="text-xs text-destructive">{errorMsg}</p>}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LogoMark } from "@/components/logo-mark";
+import { BrandLockup } from "@/components/logo-mark";
 import { Icons } from "@/components/icons";
 
 /**
@@ -10,9 +10,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-dvh flex-1 bg-surface lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       <div className="flex min-h-dvh flex-col px-6 py-6 sm:px-10">
-        <Link href="/" className="flex w-fit items-center gap-2.5" aria-label="VitaCount home">
-          <LogoMark className="size-8" />
-          <span className="font-heading text-[17px] font-semibold tracking-tight text-foreground">VitaCount</span>
+        <Link href="/" className="flex w-fit items-center gap-2.5" aria-label="MyChiffre home">
+          <BrandLockup />
         </Link>
 
         <main className="flex flex-1 items-center justify-center py-12">
@@ -20,7 +19,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         </main>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>&copy; {new Date().getFullYear()} VitaCount</span>
+          <span>&copy; {new Date().getFullYear()} MyChiffre</span>
           <span className="flex items-center gap-1.5">
             <Icons.shield className="size-3.5" />
             Encrypted in transit and at rest

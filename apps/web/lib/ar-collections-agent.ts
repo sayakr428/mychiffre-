@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getAgentPolicy } from "@/lib/agent-policy";
 
 export interface CustomerRiskMetric {
   customerId: string;
@@ -81,6 +82,8 @@ export async function calculateCustomerRiskScores(tenantId: string): Promise<Rec
  */
 export async function runARCollectionsAgent(tenantId: string) {
   const supabase = await createClient();
+  const policy = await getAgentPolicy(supabase, tenantId, "ar_collections_agent");
+  if (policy.level === 0) return { processed: 0, scheduled: 0 }; // switched off on the Agents page
   const today = new Date();
   const todayStr = today.toISOString().slice(0, 10);
 
@@ -128,8 +131,9 @@ export async function runARCollectionsAgent(tenantId: string) {
       template = "Step 2: Firm Payment Request + Stripe Link";
     }
 
-    // Generate 1-click Stripe Checkout URL link
-    const stripePaymentUrl = `https://checkout.stripe.com/pay/inv_${inv.invoice_number}?amount=${inv.balance_due || inv.total}`;
+    // No pay link here: the old one was a made-up checkout.stripe.com URL that led nowhere. Real
+    // Stripe Checkout links come from lib/actions/stripe-checkout.ts once Stripe keys are configured.
+    const stripePaymentUrl: string | null = null;
 
     // Check if dunning step already exists for invoice
     const { data: existingDunning } = await supabase
@@ -141,7 +145,8 @@ export async function runARCollectionsAgent(tenantId: string) {
       .maybeSingle();
 
     if (!existingDunning) {
-      // Execute L2 Autonomy: insert dunning record & auto-send
+      // Schedule the reminder. It is never marked "sent": no email provider is connected, so
+      // nothing actually reaches the customer — saying it did was misleading.
       const { data: newDunning } = await supabase
         .from("dunning_schedules")
         .insert({
@@ -150,8 +155,8 @@ export async function runARCollectionsAgent(tenantId: string) {
           customer_id: inv.contact_id,
           step,
           scheduled_for: todayStr,
-          status: "sent",
-          sent_at: new Date().toISOString(),
+          status: "scheduled",
+          sent_at: null,
           template_used: template,
           stripe_payment_url: stripePaymentUrl,
         })
@@ -178,8 +183,8 @@ export async function runARCollectionsAgent(tenantId: string) {
             balance_due: inv.balance_due || inv.total,
           },
           confidence_score: 0.98,
-          autonomy_level: 2,
-          status: "auto_executed",
+          autonomy_level: policy.level,
+          status: "proposed",
         });
 
         scheduledCount++;

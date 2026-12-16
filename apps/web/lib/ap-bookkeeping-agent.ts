@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { extractReceiptData } from "@/lib/ocr";
+import { getAgentPolicy } from "@/lib/agent-policy";
 
 export interface ExtractedLineItem {
   description: string;
@@ -44,7 +45,8 @@ export async function runAPBookkeepingAgent(tenantId: string, documentId: string
   const totalAmount = rawOcr.totalAmount || 0;
   const invoiceDate = rawOcr.date || new Date().toISOString().slice(0, 10);
   const taxAmount = rawOcr.taxAmount || 0;
-  let confidenceScore = rawOcr.confidenceScore || 0.85;
+  // `??`, not `||`: an unreadable receipt reports 0, which must stay 0 (it used to become 0.85).
+  let confidenceScore = typeof rawOcr.confidenceScore === "number" ? rawOcr.confidenceScore : 0;
 
   // Build itemized line items
   const lineItems: ExtractedLineItem[] = rawOcr.lineItems || [
@@ -129,21 +131,24 @@ export async function runAPBookkeepingAgent(tenantId: string, documentId: string
     }
   }
 
-  // 4. Determine Autonomy Policy Outcome
+  // 4. Determine Autonomy Policy Outcome — the tenant's setting on the Agents page decides
+  // whether the agent may post on its own (L2). The default is L1: it only proposes.
+  const policy = await getAgentPolicy(supabase, tenantId, "ap_bookkeeping_agent");
   let autonomyStatus: "auto_posted" | "needs_review" | "failed" = "needs_review";
 
-  if (confidenceScore >= 0.90 && !duplicateDetected && matchedAccountId) {
+  if (policy.level >= 2 && confidenceScore >= 0.90 && !duplicateDetected && matchedAccountId) {
     autonomyStatus = "auto_posted";
   } else if (confidenceScore < 0.70) {
     autonomyStatus = "failed";
   }
 
-  // 5. Update document record
-  await supabase
+  // 5. Update document record. "extracted" is the documents table's awaiting-review status —
+  // "needs_review" isn't allowed there, so the whole update (OCR data included) used to be rejected.
+  const { error: docError } = await supabase
     .from("documents")
     .update({
       doc_type: "receipt",
-      status: autonomyStatus === "auto_posted" ? "verified" : "needs_review",
+      status: autonomyStatus === "auto_posted" ? "verified" : "extracted",
       ocr_confidence: confidenceScore,
       duplicate_detected: duplicateDetected,
       line_items: lineItems as any,
@@ -159,6 +164,22 @@ export async function runAPBookkeepingAgent(tenantId: string, documentId: string
       } as any,
     })
     .eq("id", documentId);
+  if (docError) console.error("[ap-agent] couldn't save extraction for document", documentId, docError.message);
+
+  // L1: record the proposal so it shows on the Agents page for a person to act on.
+  if (autonomyStatus === "needs_review" && policy.level >= 1) {
+    await supabase.from("agent_actions").insert({
+      tenant_id: tenantId,
+      agent_name: "ap_bookkeeping_agent",
+      module: "ap",
+      trigger_event: "document_upload_ocr",
+      input_context: { document_id: documentId, vendor_name: vendorName, duplicate_detected: duplicateDetected },
+      proposed_action: { amount: totalAmount, account_id: matchedAccountId, expense_date: invoiceDate },
+      confidence_score: confidenceScore,
+      autonomy_level: 1,
+      status: "proposed",
+    });
+  }
 
   // 6. Execute L2 Autonomy Posting if auto_posted
   //

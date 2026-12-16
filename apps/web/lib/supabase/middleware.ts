@@ -54,9 +54,11 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims verifies the JWT locally against the project's (cached) signing keys and only
+  // calls Supabase when the session has to be refreshed — getUser() was a network
+  // round-trip to Supabase Auth on every single request.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims ?? null;
 
   const { pathname, search } = request.nextUrl;
 

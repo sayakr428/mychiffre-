@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { friendlyDbError } from "@/lib/db-errors";
-import { ACTIVE_TENANT_COOKIE } from "@/lib/tenant/data";
+import { ACTIVE_TENANT_COOKIE, forgetMemberships } from "@/lib/tenant/data";
 import { DEFAULT_COUNTRY, DEFAULT_TERMS_OPTIONS, US_STATES, US_TIME_ZONES } from "@/components/settings/options";
 
 export type OnboardingState = { error: string | null; fieldErrors?: Record<string, string> };
@@ -43,6 +43,7 @@ export async function createWorkspaceAction(_prev: OnboardingState, formData: Fo
   if (error || !tenantId) {
     return { error: error ? friendlyDbError(error) : "Couldn't create the workspace. Try again." };
   }
+  await forgetMemberships();
 
   const cookieStore = await cookies();
   cookieStore.set(ACTIVE_TENANT_COOKIE, tenantId as string, {

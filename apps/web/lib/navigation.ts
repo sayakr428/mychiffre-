@@ -19,7 +19,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: null,
     items: [
-      { label: "Dashboard", href: "/dashboard", icon: Icons.dashboard, keywords: "home overview kpi" },
+      { label: "Dashboard", href: "/dashboard", icon: Icons.home, keywords: "home ai assistant chat ask vita agent" },
+      { label: "Overview", href: "/overview", icon: Icons.dashboard, keywords: "kpi charts cash forecast summary" },
       { label: "Transactions", href: "/transactions", icon: Icons.transactions, keywords: "feed activity" },
     ],
   },
@@ -46,6 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Reports", href: "/reports", icon: Icons.reports, keywords: "p&l balance sheet analytics" },
       { label: "Agents", href: "/agents", icon: Icons.agents, keywords: "ai automation audit log control plane" },
+      { label: "Books health", href: "/health", icon: Icons.shield, keywords: "check verify numbers correct reconcile audit integrity" },
     ],
   },
   {

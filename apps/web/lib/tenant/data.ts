@@ -1,6 +1,7 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCurrentUser } from "@/lib/supabase/server";
 
 export const ACTIVE_TENANT_COOKIE = "vitacount_tenant_id";
 
@@ -16,7 +17,23 @@ export type MembershipSummary = {
   tenant: TenantSummary | null;
 };
 
-export async function getUserMemberships(): Promise<MembershipSummary[]> {
+// Every page needs the user's memberships before it can query anything, which made each
+// navigation wait on an extra Supabase round-trip. They rarely change, so keep them briefly
+// in memory per user (RLS still guards every query). Code that changes memberships or a
+// workspace's name calls forgetMemberships(); anything else shows up within the TTL.
+const MEMBERSHIP_TTL_MS = 30_000;
+const membershipCache = new Map<string, { at: number; value: MembershipSummary[] }>();
+
+export async function forgetMemberships() {
+  membershipCache.clear();
+}
+
+// Also memoised per request: the layout and nearly every page ask for the same memberships.
+export const getUserMemberships = cache(async (): Promise<MembershipSummary[]> => {
+  const user = await getCurrentUser();
+  const hit = user ? membershipCache.get(user.id) : undefined;
+  if (hit && Date.now() - hit.at < MEMBERSHIP_TTL_MS) return hit.value;
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
@@ -27,8 +44,11 @@ export async function getUserMemberships(): Promise<MembershipSummary[]> {
     throw error;
   }
 
-  return data ?? [];
-}
+  const value = data ?? [];
+  // Never cache "no workspaces": a just-accepted invite must not be stuck on onboarding.
+  if (user && value.length > 0) membershipCache.set(user.id, { at: Date.now(), value });
+  return value;
+});
 
 export async function getActiveTenantId(
   memberships: MembershipSummary[],
@@ -43,7 +63,7 @@ export async function getActiveTenantId(
   return memberships[0]?.tenant_id ?? null;
 }
 
-export async function loadTenantContext() {
+export const loadTenantContext = cache(async () => {
   const memberships = await getUserMemberships();
   const activeTenantId = await getActiveTenantId(memberships);
   const active = memberships.find((m) => m.tenant_id === activeTenantId) ?? null;
@@ -54,4 +74,4 @@ export async function loadTenantContext() {
     activeTenant: active?.tenant ?? null,
     role: active?.role ?? null,
   };
-}
+});

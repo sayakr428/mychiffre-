@@ -10,7 +10,8 @@ import { useTenant } from "@/lib/tenant/context";
 import { NAV_GROUPS, activeNavHref, type NavItem } from "@/lib/navigation";
 import { useDismiss } from "@/lib/use-dismiss";
 import { Icons } from "@/components/icons";
-import { LogoMark } from "@/components/logo-mark";
+import { BrandLockup, LogoMark } from "@/components/logo-mark";
+import { AiChatsNav } from "@/components/ai-chats";
 
 const STORAGE_KEY = "vitacount:sidebar-collapsed";
 
@@ -75,17 +76,16 @@ function WorkspaceMenu({ collapsed }: { collapsed: boolean }) {
         onClick={() => canSwitch && setOpen((v) => !v)}
         aria-expanded={canSwitch ? open : undefined}
         aria-haspopup={canSwitch ? "menu" : undefined}
-        title={collapsed ? name : undefined}
-        className={`flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+        title={name}
+        className={`flex h-11 w-full min-w-0 items-center gap-2.5 rounded-lg outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
           collapsed ? "justify-center" : "px-1.5"
         } ${canSwitch ? "hover:bg-sidebar-accent/60" : "cursor-default"}`}
       >
-        <LogoMark className="size-6 shrink-0" />
-        {!collapsed && (
+        {collapsed ? (
+          <LogoMark className="size-7 shrink-0" />
+        ) : (
           <>
-            <span className={`min-w-0 flex-1 truncate text-left text-[13px] font-semibold tracking-tight ${pending ? "opacity-60" : ""}`}>
-              {name}
-            </span>
+            <BrandLockup className={`flex-1 ${pending ? "opacity-60" : ""}`} />
             {canSwitch && <Icons.chevronUpDown className="size-3.5 shrink-0 text-muted-foreground" />}
           </>
         )}
@@ -312,6 +312,7 @@ export function SidebarContent({
             ))}
           </div>
         ))}
+        <AiChatsNav collapsed={collapsed} onNavigate={onNavigate} />
       </nav>
 
       <div className="border-t border-sidebar-border pt-2">

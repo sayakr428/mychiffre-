@@ -48,7 +48,7 @@ export function ChangeEmailForm({ email, pendingEmail }: { email: string; pendin
 
   return (
     <SettingsFormShell form={form} submitLabel="Send confirmation link" pendingLabel="Sending…">
-      <FormSection title="Email address" description="The address you sign in with and where VitaCount sends account email.">
+      <FormSection title="Email address" description="The address you sign in with and where MyChiffre sends account email.">
         <div>
           <p className="text-[13px] text-muted-foreground">Current email</p>
           <p className="mt-0.5 text-[13px] font-medium text-foreground">{email}</p>

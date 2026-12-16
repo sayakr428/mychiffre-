@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { forgetMemberships } from "@/lib/tenant/data";
 import { friendlyDbError } from "@/lib/db-errors";
 import { ROLE_LABEL, isRole } from "@/components/settings/options";
 
@@ -90,6 +91,7 @@ export async function changeMemberRoleAction(tenantId: string, membershipId: str
     .select("id");
   if (error) return { error: friendlyDbError(error) };
   if (!data || data.length === 0) return { error: `You don't have permission to make this person ${ROLE_LABEL[role].toLowerCase()}.` };
+  await forgetMemberships();
 
   revalidatePath("/team");
   if (target.user_id === ctx.userId) revalidatePath("/", "layout");
@@ -121,6 +123,7 @@ export async function removeMemberAction(tenantId: string, membershipId: string)
     .select("id");
   if (error) return { error: friendlyDbError(error) };
   if (!data || data.length === 0) return { error: "You don't have permission to remove this person." };
+  await forgetMemberships();
 
   if (isSelf) {
     // You just left this workspace: go somewhere you still have access to.

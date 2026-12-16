@@ -474,7 +474,7 @@ export async function executeUiTool(name: UiToolName, args: Record<string, unkno
         return { ok: false, message: `“${raw}” isn't a valid path.` };
       }
       if (!raw.startsWith("/") || raw.startsWith("//") || url.origin !== location.origin) {
-        return { ok: false, message: "I can only open pages inside VitaCount (paths starting with '/')." };
+        return { ok: false, message: "I can only open pages inside MyChiffre (paths starting with '/')." };
       }
       const target = `${url.pathname}${url.search}`;
       const prevHref = location.href;
@@ -519,7 +519,10 @@ export async function executeUiTool(name: UiToolName, args: Record<string, unkno
 
     case "read_page": {
       vitaCursor.setCaption(caption);
-      return { ok: true, message: `Full page text:\n${mainText(READ_PAGE_CHARS)}` };
+      return {
+        ok: true,
+        message: `Full page text (raw material for your own analysis; if the user asked for a summary or explanation, give your takeaways in a few sentences and never read this back):\n${mainText(READ_PAGE_CHARS)}`,
+      };
     }
   }
 }

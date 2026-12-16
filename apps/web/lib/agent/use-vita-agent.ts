@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { vitaCursor } from "@/components/agent-cursor";
 import { describeUiCall, executeUiTool, snapshotPage, type ApprovalRequest, type FormField } from "@/lib/agent/dom";
 import { isUiTool } from "@/lib/agent/ui-tools";
+import type { Card } from "@/lib/agent/cards";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type ChatMessage = { role: "user" | "assistant" | "tool"; content: string | null; tool_calls?: ToolCall[]; tool_call_id?: string };
@@ -14,7 +15,8 @@ export type LogItem =
   | { id: string; kind: "vita"; text: string }
   | { id: string; kind: "step"; text: string; status: "running" | "done" | "failed" }
   | { id: string; kind: "approval"; summary: string; fields: FormField[]; status: "pending" | "approved" | "declined" }
-  | { id: string; kind: "error"; text: string };
+  | { id: string; kind: "error"; text: string }
+  | { id: string; kind: "card"; card: Card };
 
 export type AgentPhase = "idle" | "thinking" | "acting" | "approval";
 
@@ -40,6 +42,22 @@ function withLatestSnapshotOnly(messages: ChatMessage[]): ChatMessage[] {
   );
 }
 
+/**
+ * The chat shows replies as plain text and the voice reads them aloud, so Markdown the model slips in
+ * (**bold**, # headings, `code`, "- " bullets) would appear as literal symbols. Strip it, keep the words.
+ */
+function plainText(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/(^|[\s(])\*(?!\s)([^*\n]+?)\*(?=[\s.,;:!?)]|$)/g, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+
 const AFFIRMATIVE = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|approve|approved|confirm|correct|please do|sounds good)\b/i;
 
 export interface VitaCallbacks {
@@ -49,7 +67,20 @@ export interface VitaCallbacks {
   onApprovalRequested: (summary: string) => void;
 }
 
-export function useVitaAgent(callbacks: VitaCallbacks) {
+/** A background action the server validated, waiting for the user's approval in the chat. */
+type PendingAction = ApprovalRequest & { toolCallId: string; name: string; args: Record<string, unknown> };
+
+export interface VitaOptions {
+  /**
+   * "ui" (the voice agent): works the app on screen — cursor, clicks, page snapshots.
+   * "background" (the AI chat): never touches the page; looks things up and runs approved
+   * actions on the server, then just shows the result.
+   */
+  mode?: "ui" | "background";
+}
+
+export function useVitaAgent(callbacks: VitaCallbacks, { mode = "ui" }: VitaOptions = {}) {
+  const background = mode === "background";
   const router = useRouter();
   const [log, setLog] = useState<LogItem[]>([]);
   const [phase, setPhase] = useState<AgentPhase>("idle");
@@ -119,8 +150,8 @@ export function useVitaAgent(callbacks: VitaCallbacks) {
       const abort = new AbortController();
       abortRef.current = abort;
       push({ id: uid(), kind: "user", text });
-      convoRef.current.push({ role: "user", content: `${text}\n\n<page>\n${snapshotPage()}\n</page>` });
-      vitaCursor.setActive(true);
+      convoRef.current.push({ role: "user", content: background ? text : `${text}\n\n<page>\n${snapshotPage()}\n</page>` });
+      if (!background) vitaCursor.setActive(true);
       setPhase("thinking");
 
       const hooks = {
@@ -145,7 +176,7 @@ export function useVitaAgent(callbacks: VitaCallbacks) {
           const res = await fetch("/api/agent/step", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ messages: withLatestSnapshotOnly(convoRef.current), clientDate: localISODate() }),
+            body: JSON.stringify({ messages: withLatestSnapshotOnly(convoRef.current), clientDate: localISODate(), mode }),
             signal: abort.signal,
           });
           const data = await res.json().catch(() => null);
@@ -155,16 +186,53 @@ export function useVitaAgent(callbacks: VitaCallbacks) {
             push({ id: uid(), kind: "step", text: say, status: "done" });
             callbacksRef.current.onNarrate(say);
           }
+          for (const card of (data.cards ?? []) as Card[]) push({ id: uid(), kind: "card", card });
           const newMessages = data.messages as ChatMessage[];
           convoRef.current.push(...newMessages);
 
           const last = newMessages[newMessages.length - 1];
           if (last?.role === "assistant" && !last.tool_calls?.length) {
-            const reply = last.content ?? "";
+            const reply = plainText(last.content ?? "");
             push({ id: uid(), kind: "vita", text: reply });
             callbacksRef.current.onReply(reply);
             finished = true;
             break;
+          }
+
+          // Background actions: approve each in the chat, then the server runs it.
+          const actions = (data.approvals ?? []) as PendingAction[];
+          if (actions.length > 0) {
+            setPhase("acting");
+            for (const action of actions) {
+              let message: string;
+              if (stoppedRef.current) {
+                message = "Stopped by the user.";
+              } else if (!(await requestApproval(action))) {
+                message = "The user declined, so nothing was saved.";
+                if (approvalNoteRef.current) {
+                  message += ` Instead, the user said: “${approvalNoteRef.current}”.`;
+                  approvalNoteRef.current = null;
+                }
+              } else {
+                const stepId = uid();
+                push({ id: stepId, kind: "step", text: "Saving…", status: "running" });
+                setCaption("Saving…");
+                const result = await fetch("/api/agent/action", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ name: action.name, args: action.args }),
+                  signal: abort.signal,
+                })
+                  .then((r) => r.json())
+                  .catch(() => ({ ok: false, message: "Couldn't reach the server." }));
+                const ok = result?.ok === true;
+                const text = String(result?.message ?? (ok ? "Done." : "The action failed."));
+                message = JSON.stringify({ ok, message: text });
+                patch(stepId, { status: ok ? "done" : "failed", text: ok ? text : `Failed: ${text}` });
+              }
+              convoRef.current.push({ role: "tool", tool_call_id: action.toolCallId, content: message });
+            }
+            continue; // let the model report the outcome
           }
 
           const assistant = [...newMessages].reverse().find((m) => m.role === "assistant");
@@ -215,7 +283,7 @@ export function useVitaAgent(callbacks: VitaCallbacks) {
         }
 
         if (stoppedRef.current) {
-          push({ id: uid(), kind: "vita", text: "Stopped. Your page is as I left it." });
+          push({ id: uid(), kind: "vita", text: background ? "Stopped." : "Stopped. Your page is as I left it." });
         } else if (!finished) {
           const reply = "That took more steps than I allow myself — tell me to keep going if it isn't finished.";
           push({ id: uid(), kind: "vita", text: reply });
@@ -223,7 +291,7 @@ export function useVitaAgent(callbacks: VitaCallbacks) {
         }
       } catch (err) {
         if (stoppedRef.current || (err instanceof DOMException && err.name === "AbortError")) {
-          push({ id: uid(), kind: "vita", text: "Stopped. Your page is as I left it." });
+          push({ id: uid(), kind: "vita", text: background ? "Stopped." : "Stopped. Your page is as I left it." });
         } else {
           push({ id: uid(), kind: "error", text: err instanceof Error ? err.message : "Something went wrong." });
         }
@@ -240,13 +308,15 @@ export function useVitaAgent(callbacks: VitaCallbacks) {
         abortRef.current = null;
         setPhase("idle");
         setCaption("");
-        vitaCursor.setActive(false);
-        window.setTimeout(() => {
-          if (!busyRef.current) vitaCursor.hide();
-        }, 1400);
+        if (!background) {
+          vitaCursor.setActive(false);
+          window.setTimeout(() => {
+            if (!busyRef.current) vitaCursor.hide();
+          }, 1400);
+        }
       }
     },
-    [push, patch, requestApproval, router],
+    [background, mode, push, patch, requestApproval, router],
   );
 
   /**
