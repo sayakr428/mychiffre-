@@ -5,15 +5,8 @@
 Not "another QuickBooks" — VitaCount unifies accounting, banking reconciliation, invoicing, and an AI financial operator on one architectural core: the **Financial Graph**, where every operational event (an invoice, a bank line, a bill) resolves deterministically into GL postings. Zero-jargon UX on the surface (Money In / Money Out / Net Cash Flow), ledger-grade double-entry accuracy underneath, exposed to accountants in a dedicated CPA Mode.
 
 <p align="center">
-  <img src="docs/dashboard-dark.png" alt="VitaCount dashboard — dark theme" width="100%" />
+  <img src="docs/overview.png" alt="MyChiffre overview dashboard" width="100%" />
 </p>
-
-<details>
-<summary>Light theme</summary>
-<p align="center">
-  <img src="docs/dashboard-light.png" alt="VitaCount dashboard — light theme" width="100%" />
-</p>
-</details>
 
 ## Status
 
